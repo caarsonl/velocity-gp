@@ -405,10 +405,12 @@ export function stepCarPhysics(
     (0.08 + speedAbs * 0.0024 + car.slipRatio * 0.42 + lockup * 0.75);
   car.tireWear = Math.max(0, car.tireWear - wearDelta);
 
-  // Wall barrier collision check
+  // Wall barrier collision check (recessed on right side inside pit zone so pit lane is accessible on all circuits)
   const runoffW = track.def.scenery === 'street' ? 2.5 : 8.5;
-  const wallLimit = track.def.trackWidth / 2 + runoffW - 1.15;
   const postProj = track.projectPoint(car.x, car.z, car.trackIndex);
+  const baseWallLimit = track.def.trackWidth / 2 + runoffW - 1.15;
+  const rightPitExtra = postProj.inPitZone && postProj.lateralOffset > 0 ? Math.max(0, 7.6 - runoffW) : 0;
+  const wallLimit = baseWallLimit + rightPitExtra;
   if (Math.abs(postProj.lateralOffset) > wallLimit) {
     const sign = Math.sign(postProj.lateralOffset);
     const excess = Math.abs(postProj.lateralOffset) - wallLimit;

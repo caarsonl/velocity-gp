@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   CameraMode,
   CarState,
@@ -146,11 +147,15 @@ export class GameEngine {
     this.applyQualitySettings();
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 1600);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
 
-    this.ambientLight = new THREE.AmbientLight('#ffffff', 0.7);
-    this.hemiLight = new THREE.HemisphereLight('#93c5fd', '#1e293b', 0.55);
-    this.sunLight = new THREE.DirectionalLight('#fff7e6', 1.8);
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.25, 1800);
+
+    this.ambientLight = new THREE.AmbientLight('#ffffff', 0.65);
+    this.hemiLight = new THREE.HemisphereLight('#a5d8ff', '#1e293b', 0.65);
+    this.sunLight = new THREE.DirectionalLight('#fff7e6', 2.0);
     this.sunLight.position.set(160, 260, 120);
     this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 20;
@@ -197,6 +202,9 @@ export class GameEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
+    if (this.phase === 'menu') {
+      this.positionShowcaseCamera();
+    }
   };
 
   public applyQualitySettings(): void {
@@ -272,33 +280,47 @@ export class GameEngine {
     this.paused = false;
     this.sound.muteEngine();
 
-    this.scene.background = new THREE.Color('#090d16');
-    this.scene.fog = new THREE.Fog('#090d16', 25, 90);
-    this.ambientLight.intensity = 0.8;
+    const team = getTeamById(this.config.playerTeamId);
+
+    this.scene.background = new THREE.Color('#070b14');
+    this.scene.fog = new THREE.Fog('#070b14', 22, 75);
+    this.ambientLight.intensity = 0.7;
     this.sunLight.color.set('#fff5e6');
-    this.sunLight.intensity = 2.2;
-    this.sunLight.position.set(12, 18, 14);
+    this.sunLight.intensity = 2.4;
+    this.sunLight.position.set(10, 18, 12);
 
     const group = new THREE.Group();
 
-    // Reflective showroom floor
+    // Glossy showroom turntable plinth
     const floor = new THREE.Mesh(
-      new THREE.CylinderGeometry(14, 14, 0.2, 48),
-      new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.25, metalness: 0.7 })
+      new THREE.CylinderGeometry(14, 14, 0.2, 64),
+      new THREE.MeshStandardMaterial({ color: '#0d1322', roughness: 0.16, metalness: 0.82 })
     );
     floor.position.y = -0.1;
     group.add(floor);
 
-    // Glowing ring accent
+    // Team-tinted glowing accent ring + inner ring
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(4.4, 4.65, 48),
-      new THREE.MeshBasicMaterial({ color: '#ef4444', side: THREE.DoubleSide })
+      new THREE.RingGeometry(4.1, 4.35, 64),
+      new THREE.MeshBasicMaterial({ color: team.primaryColor, side: THREE.DoubleSide })
     );
     ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.02;
+    ring.position.y = 0.015;
     group.add(ring);
 
-    const team = getTeamById(this.config.playerTeamId);
+    const innerRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.8, 2.86, 64),
+      new THREE.MeshBasicMaterial({ color: team.accentColor, side: THREE.DoubleSide, transparent: true, opacity: 0.65 })
+    );
+    innerRing.rotation.x = -Math.PI / 2;
+    innerRing.position.y = 0.014;
+    group.add(innerRing);
+
+    // Team-colored rim spotlight for dramatic livery sheen
+    const rimLight = new THREE.PointLight(team.primaryColor, 18, 18);
+    rimLight.position.set(-4.5, 2.8, -4.5);
+    group.add(rimLight);
+
     const dummyCar = this.createCarState(
       createPlayerDriver(this.config.playerName, team.id),
       team,
@@ -311,9 +333,24 @@ export class GameEngine {
     this.showcaseCarMesh = mesh;
     this.scene.add(group);
 
-    this.camera.position.set(4.8, 2.1, 5.2);
-    this.camera.lookAt(0, 0.55, 0);
+    this.positionShowcaseCamera();
     this.onPhaseChange?.('menu');
+  }
+
+  private positionShowcaseCamera(): void {
+    const isPortraitPhone = window.innerWidth < 820 && window.innerHeight > window.innerWidth;
+    if (isPortraitPhone) {
+      // Frame car cleanly in the upper hero area above the mobile bottom sheet
+      this.camera.fov = 52;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.set(5.4, 2.4, 5.8);
+      this.camera.lookAt(0, -1.15, 0);
+    } else {
+      this.camera.fov = 56;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.set(4.6, 2.0, 5.0);
+      this.camera.lookAt(-1.1, 0.5, 0);
+    }
   }
 
   public refreshShowcaseCar(): void {
@@ -825,6 +862,7 @@ export class GameEngine {
           this.currentWeather,
           this.settings.aiDifficulty,
           this.config.laps,
+          this.raceTime,
           dt
         );
       }

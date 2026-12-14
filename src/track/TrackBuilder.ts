@@ -279,7 +279,10 @@ export class BuiltTrack {
       });
     }
 
-    // 4. Build ground terrain plane
+    // 4a. Procedural Sky Dome with vertical gradient + sun/stars
+    this.buildSkyDome(def);
+
+    // 4b. Build ground terrain plane
     const groundColor =
       def.scenery === 'street'
         ? '#1e293b'
@@ -305,8 +308,8 @@ export class BuiltTrack {
       const waterGeo = new THREE.PlaneGeometry(2400, 2400);
       const waterMat = new THREE.MeshStandardMaterial({
         color: def.scenery === 'night' ? '#07172b' : '#1e4e79',
-        roughness: 0.2,
-        metalness: 0.5,
+        roughness: 0.16,
+        metalness: 0.65,
       });
       const water = new THREE.Mesh(waterGeo, waterMat);
       water.rotation.x = -Math.PI / 2;
@@ -320,8 +323,9 @@ export class BuiltTrack {
     asphaltTex.repeat.set(1, Math.round(this.totalLength / 14));
     this.asphaltMaterial = new THREE.MeshStandardMaterial({
       map: asphaltTex,
-      roughness: 0.78,
-      metalness: 0.08,
+      roughness: 0.74,
+      metalness: 0.1,
+      envMapIntensity: 0.9,
     });
     const asphaltMesh = this.buildRibbonMesh(samples, -halfW, halfW, 0.02, this.asphaltMaterial, this.totalLength / 14);
     asphaltMesh.receiveShadow = quality !== 'low';
@@ -341,24 +345,24 @@ export class BuiltTrack {
     kerbTex.repeat.set(1, Math.round(this.totalLength / 4));
     const kerbMat = new THREE.MeshStandardMaterial({
       map: kerbTex,
-      roughness: 0.65,
+      roughness: 0.6,
       emissive: isNight ? new THREE.Color(def.kerbPrimary) : new THREE.Color('#000000'),
-      emissiveIntensity: isNight ? 0.25 : 0,
+      emissiveIntensity: isNight ? 0.35 : 0,
     });
     this.group.add(this.buildRibbonMesh(samples, -halfW - 1.15, -halfW + 0.05, 0.05, kerbMat, this.totalLength / 4));
     this.group.add(this.buildRibbonMesh(samples, halfW - 0.05, halfW + 1.15, 0.05, kerbMat, this.totalLength / 4));
 
-    // 8. Build safety barriers (vertical walls at outer edge of runoff)
+    // 8. Build safety barriers (recessed along right pit lane so pit entry is open on street tracks too!)
     const barrierOffset = halfW + runoffW;
     const barrierTex = createSponsorBarrierTexture(isNight);
     barrierTex.repeat.set(Math.round(this.totalLength / 32), 1);
     const barrierMat = new THREE.MeshStandardMaterial({
       map: barrierTex,
-      roughness: 0.55,
-      metalness: 0.15,
+      roughness: 0.5,
+      metalness: 0.18,
     });
-    this.group.add(this.buildWallMesh(samples, -barrierOffset, 1.35, barrierMat, true));
-    this.group.add(this.buildWallMesh(samples, barrierOffset, 1.35, barrierMat, false));
+    this.group.add(this.buildWallMesh(samples, -barrierOffset, 1.35, barrierMat, true, false));
+    this.group.add(this.buildWallMesh(samples, barrierOffset, 1.35, barrierMat, false, true));
 
     // Glowing accent strips on night circuit
     if (isNight) {
@@ -370,8 +374,10 @@ export class BuiltTrack {
     // 9. Build Pit Lane strip & Pit Garage on right side of start straight
     this.buildPitLane(samples, halfW, isNight);
 
-    // 10. Build Start/Finish checkered line + overhead gantry with 5 race start lights
+    // 10. Build Start/Finish checkered line, painted 21-car grid boxes & overhead gantry
     this.buildStartFinishGantry(samples[0], halfW, isNight);
+    this.buildStartingGridBoxes();
+    this.buildBrakingBoards(samples, halfW);
 
     // 11. Build Boost Zone green/cyan chevron markers on track
     this.buildBoostZoneMarkers(samples, halfW);
@@ -593,18 +599,22 @@ export class BuiltTrack {
     offset: number,
     height: number,
     material: THREE.Material,
-    faceRight: boolean
+    faceRight: boolean,
+    recessForPit: boolean
   ): THREE.Mesh {
     const N = samples.length;
     const positions = new Float32Array((N + 1) * 2 * 3);
     const uvs = new Float32Array((N + 1) * 2 * 2);
     const indices: number[] = [];
+    const halfW = this.def.trackWidth / 2;
 
     for (let i = 0; i <= N; i++) {
       const s = samples[i % N];
       const u = i / N;
-      const wx = s.pos.x + s.right.x * offset;
-      const wz = s.pos.z + s.right.z * offset;
+      const effOffset =
+        recessForPit && s.inPitZone ? Math.max(offset, halfW + 7.8) : offset;
+      const wx = s.pos.x + s.right.x * effOffset;
+      const wz = s.pos.z + s.right.z * effOffset;
 
       const pIdx = i * 6;
       positions[pIdx] = wx;
@@ -639,6 +649,141 @@ export class BuiltTrack {
     geo.setIndex(indices);
     geo.computeVertexNormals();
     return new THREE.Mesh(geo, material);
+  }
+
+  private buildSkyDome(def: TrackDefinition): void {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
+
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0.0, def.skyTop);
+    grad.addColorStop(0.52, def.skyHorizon);
+    grad.addColorStop(1.0, def.fogColor);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 256);
+
+    if (def.theme === 'night') {
+      // Crisp night starfield
+      for (let i = 0; i < 240; i++) {
+        const sx = Math.random() * 512;
+        const sy = Math.random() * 120;
+        const alpha = 0.35 + Math.random() * 0.65;
+        ctx.fillStyle = `rgba(226, 232, 240, ${alpha})`;
+        ctx.fillRect(sx, sy, 1.5, 1.5);
+      }
+      // Subtle moon glow
+      const moonGrad = ctx.createRadialGradient(380, 58, 3, 380, 58, 36);
+      moonGrad.addColorStop(0, 'rgba(224, 242, 254, 0.95)');
+      moonGrad.addColorStop(0.3, 'rgba(147, 197, 253, 0.35)');
+      moonGrad.addColorStop(1, 'rgba(147, 197, 253, 0)');
+      ctx.fillStyle = moonGrad;
+      ctx.fillRect(340, 18, 80, 80);
+    } else {
+      // Glowing sun disc & atmospheric halo
+      const sunX = def.theme === 'sunset' ? 140 : 340;
+      const sunY = def.theme === 'sunset' ? 112 : 64;
+      const sunGrad = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 55);
+      sunGrad.addColorStop(0, 'rgba(255, 253, 240, 1)');
+      sunGrad.addColorStop(0.25, def.theme === 'sunset' ? 'rgba(251, 146, 60, 0.55)' : 'rgba(255, 247, 200, 0.45)');
+      sunGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = sunGrad;
+      ctx.fillRect(sunX - 60, sunY - 60, 120, 120);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(1350, 24, 16),
+      new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false })
+    );
+    this.group.add(dome);
+  }
+
+  private buildStartingGridBoxes(): void {
+    const lineMat = new THREE.MeshBasicMaterial({ color: '#f8fafc', transparent: true, opacity: 0.85 });
+    const frontGeo = new THREE.PlaneGeometry(2.6, 0.22);
+    const sideGeo = new THREE.PlaneGeometry(0.18, 2.2);
+
+    for (let gridIdx = 0; gridIdx < 21; gridIdx++) {
+      const distBehind = 16 + gridIdx * 8.2;
+      const sample = this.getSampleAtS(this.totalLength - distBehind);
+      const sideOffset = gridIdx % 2 === 0 ? -3.1 : 3.1;
+      const yaw = Math.atan2(sample.tangent.x, sample.tangent.z);
+
+      const box = new THREE.Group();
+      box.position.set(
+        sample.pos.x + sample.right.x * sideOffset,
+        0.045,
+        sample.pos.z + sample.right.z * sideOffset
+      );
+      box.rotation.y = yaw;
+
+      const front = new THREE.Mesh(frontGeo, lineMat);
+      front.rotation.x = -Math.PI / 2;
+      front.position.set(0, 0, 2.5);
+      box.add(front);
+
+      for (const s of [-1, 1]) {
+        const sideLine = new THREE.Mesh(sideGeo, lineMat);
+        sideLine.rotation.x = -Math.PI / 2;
+        sideLine.position.set(s * 1.25, 0, 1.45);
+        box.add(sideLine);
+      }
+      this.group.add(box);
+    }
+  }
+
+  private buildBrakingBoards(samples: TrackSample[], halfW: number): void {
+    const N = samples.length;
+    const makeBoardTex = (label: string) => {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 64;
+      const ctx = c.getContext('2d')!;
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, 128, 64);
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, 122, 58);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 34px "Chakra Petch", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 64, 34);
+      return new THREE.CanvasTexture(c);
+    };
+
+    const mats = [
+      new THREE.MeshBasicMaterial({ map: makeBoardTex('150') }),
+      new THREE.MeshBasicMaterial({ map: makeBoardTex('100') }),
+      new THREE.MeshBasicMaterial({ map: makeBoardTex('50') }),
+    ];
+    const boardGeo = new THREE.BoxGeometry(1.4, 0.75, 0.14);
+
+    // Detect heavy braking zones where recommendedSpeed drops steeply
+    let lastPlaced = -40;
+    for (let i = 20; i < N - 20; i += 4) {
+      if (i - lastPlaced < 45) continue;
+      const prevSpeed = samples[(i - 10 + N) % N].recommendedSpeed;
+      const currSpeed = samples[i].recommendedSpeed;
+      if (prevSpeed - currSpeed > 22) {
+        lastPlaced = i;
+        const side = samples[(i + 6) % N].curvature > 0 ? -1 : 1;
+        const offsets = [24, 16, 8]; // approx 150m, 100m, 50m before apex
+        offsets.forEach((backSteps, idx) => {
+          const s = samples[(i - backSteps + N) % N];
+          const board = new THREE.Mesh(boardGeo, mats[idx]);
+          board.position.set(
+            s.pos.x + s.right.x * side * (halfW + 2.2),
+            1.15,
+            s.pos.z + s.right.z * side * (halfW + 2.2)
+          );
+          board.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
+          this.group.add(board);
+        });
+      }
+    }
   }
 
   private buildRacingLineMesh(samples: TrackSample[]): THREE.Mesh {

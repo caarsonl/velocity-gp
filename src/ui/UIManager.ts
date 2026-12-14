@@ -49,6 +49,8 @@ export class UIManager {
     badgesBox: HTMLElement | null;
     pitBtn: HTMLElement | null;
     pitDrawer: HTMLElement | null;
+    touchAeroBtn: HTMLElement | null;
+    touchErsBtn: HTMLElement | null;
   } = {
     towerBody: null,
     posVal: null,
@@ -71,6 +73,8 @@ export class UIManager {
     badgesBox: null,
     pitBtn: null,
     pitDrawer: null,
+    touchAeroBtn: null,
+    touchErsBtn: null,
   };
 
   constructor(root: HTMLElement, engine: GameEngine) {
@@ -125,7 +129,7 @@ export class UIManager {
         <div class="menu-tabs">
           <button class="tab-btn ${this.menuTab === 'race' ? 'active' : ''}" data-tab="race">Race Setup</button>
           <button class="tab-btn ${this.menuTab === 'garage' ? 'active' : ''}" data-tab="garage">Team &amp; Livery</button>
-          <button class="tab-btn ${this.menuTab === 'settings' ? 'active' : ''}" data-tab="settings">Assists, Damage &amp; Controls</button>
+          <button class="tab-btn ${this.menuTab === 'settings' ? 'active' : ''}" data-tab="settings">Assists &amp; Damage</button>
         </div>
       </div>
 
@@ -602,11 +606,11 @@ export class UIManager {
                 <div class="stat-k">CURRENT</div>
                 <div class="stat-v" id="hud-time">0:00.000</div>
               </div>
-              <div class="stat-block">
+              <div class="stat-block hide-phone">
                 <div class="stat-k">BEST</div>
                 <div class="stat-v" id="hud-best">--:--.---</div>
               </div>
-              <div class="stat-block">
+              <div class="stat-block hide-phone">
                 <div class="stat-k">TRACK</div>
                 <div class="stat-v" id="hud-weather" style="font-size:0.78rem;">DRY</div>
               </div>
@@ -691,7 +695,10 @@ export class UIManager {
             </div>
             <div class="touch-pedals">
               <button class="touch-btn pedal brake" id="t-brake">BRAKE</button>
-              <button class="touch-btn pedal gas" id="t-gas">GAS</button>
+              <button class="touch-btn pedal gas" id="t-gas">
+                GAS
+                ${this.engine.settings.assists.autoAccelerate ? '<span style="font-size:0.55rem; opacity:0.8;">AUTO</span>' : ''}
+              </button>
             </div>
           </div>
         </div>
@@ -724,6 +731,8 @@ export class UIManager {
       badgesBox: this.root.querySelector('#hud-badges'),
       pitBtn: this.root.querySelector('#hud-pit-btn'),
       pitDrawer: this.root.querySelector('#hud-pit-drawer'),
+      touchAeroBtn: this.root.querySelector('#t-aero'),
+      touchErsBtn: this.root.querySelector('#t-ers'),
     };
 
     // Action buttons
@@ -836,37 +845,46 @@ export class UIManager {
       }
     }
 
-    // Timing Tower (top 7 + player if outside top 7)
+    // Timing Tower (compact 4-row rival view on phones, top 7 + rivals on desktop, with ··· gap separator)
     if (r.towerBody && snap.phase === 'race') {
       const leaderProg = snap.standings[0]?.totalProgress ?? 0;
+      const isCompactPhone = window.innerWidth <= 820;
+      const topCount = isCompactPhone ? 1 : 7;
       const indicesToShow = new Set<number>();
-      for (let i = 0; i < Math.min(7, snap.standings.length); i++) indicesToShow.add(i);
-      if (pIdx >= 7) {
-        if (pIdx > 7) indicesToShow.add(pIdx - 1);
+      for (let i = 0; i < Math.min(topCount, snap.standings.length); i++) indicesToShow.add(i);
+      if (pIdx >= topCount) {
+        if (pIdx > topCount) indicesToShow.add(pIdx - 1);
         indicesToShow.add(pIdx);
         if (pIdx + 1 < snap.standings.length) indicesToShow.add(pIdx + 1);
+      } else if (isCompactPhone) {
+        // Player is leading on phone — show P1..P4
+        for (let i = 0; i < Math.min(4, snap.standings.length); i++) indicesToShow.add(i);
       }
 
-      const rows = Array.from(indicesToShow)
-        .sort((a, b) => a - b)
-        .map((idx) => {
-          const c = snap.standings[idx];
-          const gapMeters = Math.max(0, leaderProg - c.totalProgress);
-          const gapSec = gapMeters / Math.max(48, c.speed || 58);
-          const gapStr = idx === 0 ? 'LEAD' : `+${gapSec.toFixed(1)}s`;
-          const tStat = TIRE_STATS[c.tireCompound];
-          return `
-            <div class="tower-row ${c.driver.isPlayer ? 'player' : ''}">
-              <span>${idx + 1}</span>
-              <span class="tower-bar" style="background:${c.team.primaryColor};"></span>
-              <span>${c.driver.code}</span>
-              <span style="text-align:right; color:var(--muted);">${gapStr}</span>
-              <span class="tire-dot" style="background:${tStat.color};">${tStat.short}</span>
-            </div>
-          `;
-        })
-        .join('');
-      r.towerBody.innerHTML = rows;
+      const sortedIndices = Array.from(indicesToShow).sort((a, b) => a - b);
+      const htmlParts: string[] = [];
+      let prevIdx = -1;
+      for (const idx of sortedIndices) {
+        if (prevIdx !== -1 && idx > prevIdx + 1) {
+          htmlParts.push(`<div class="tower-sep">&middot;&middot;&middot;</div>`);
+        }
+        prevIdx = idx;
+        const c = snap.standings[idx];
+        const gapMeters = Math.max(0, leaderProg - c.totalProgress);
+        const gapSec = gapMeters / Math.max(48, c.speed || 58);
+        const gapStr = idx === 0 ? 'LEAD' : `+${gapSec.toFixed(1)}s`;
+        const tStat = TIRE_STATS[c.tireCompound];
+        htmlParts.push(`
+          <div class="tower-row ${c.driver.isPlayer ? 'player' : ''}">
+            <span>${idx + 1}</span>
+            <span class="tower-bar" style="background:${c.team.primaryColor};"></span>
+            <span>${c.driver.code}</span>
+            <span style="text-align:right; color:var(--muted);">${gapStr}</span>
+            <span class="tire-dot" style="background:${tStat.color};">${tStat.short}</span>
+          </div>
+        `);
+      }
+      r.towerBody.innerHTML = htmlParts.join('');
     }
 
     // Minimap SVG
@@ -923,7 +941,7 @@ export class UIManager {
       const pills: string[] = [];
       pills.push(`<span class="badge-pill" style="border:1px solid ${tStat.color}; color:${tStat.color};">${tStat.label.toUpperCase()}</span>`);
       if (p.aeroOpen) pills.push(`<span class="badge-pill green">AERO OPEN</span>`);
-      else if (p.aeroAvailable) pills.push(`<span class="badge-pill cyan">AERO READY [E]</span>`);
+      else if (p.aeroAvailable) pills.push(`<span class="badge-pill cyan">AERO READY</span>`);
       if (p.ersActive) pills.push(`<span class="badge-pill cyan">ERS DEPLOY</span>`);
       if (p.inSlipstream) pills.push(`<span class="badge-pill amber">SLIPSTREAM</span>`);
       if (p.inPitStop) pills.push(`<span class="badge-pill amber">SERVICING ${p.pitStopTimer.toFixed(1)}s</span>`);
@@ -931,6 +949,15 @@ export class UIManager {
       if (p.damage.frontWing > 30) pills.push(`<span class="badge-pill red">WING DMG</span>`);
       if (this.engine.settings.assists.autoAccelerate) pills.push(`<span class="badge-pill">AUTO-GAS</span>`);
       r.badgesBox.innerHTML = pills.join('');
+    }
+
+    // Live tactile glow on mobile AERO and ERS buttons
+    if (r.touchAeroBtn) {
+      r.touchAeroBtn.classList.toggle('ready', p.aeroAvailable);
+      r.touchAeroBtn.classList.toggle('active-glow', p.aeroOpen);
+    }
+    if (r.touchErsBtn) {
+      r.touchErsBtn.classList.toggle('active-glow', p.ersActive);
     }
 
     if (r.pitBtn) {
@@ -974,8 +1001,20 @@ export class UIManager {
           </div>
 
           <div class="setting-row" style="margin-top:8px;">
+            <span>Auto-Accelerate (Mobile)</span>
+            <button class="chip-btn center ${s.assists.autoAccelerate ? 'active' : ''}" id="p-autoaccel" style="width:88px; padding:5px;">
+              ${s.assists.autoAccelerate ? 'ON' : 'OFF'}
+            </button>
+          </div>
+          <div class="setting-row">
+            <span>Touch Controls</span>
+            <button class="chip-btn center" id="p-touch" style="width:88px; padding:5px;">
+              ${s.touchControls.toUpperCase()}
+            </button>
+          </div>
+          <div class="setting-row">
             <span>Audio</span>
-            <button class="chip-btn center ${s.soundEnabled ? 'active' : ''}" id="p-sound" style="width:84px; padding:5px;">
+            <button class="chip-btn center ${s.soundEnabled ? 'active' : ''}" id="p-sound" style="width:88px; padding:5px;">
               ${s.soundEnabled ? 'ON' : 'MUTED'}
             </button>
           </div>
@@ -1003,6 +1042,18 @@ export class UIManager {
         this.renderPauseOverlay(true);
       })
     );
+    mount.querySelector('#p-autoaccel')?.addEventListener('click', () => {
+      this.engine.updateSettings({ assists: { ...s.assists, autoAccelerate: !s.assists.autoAccelerate } });
+      this.renderHudShell(this.engine.getPhase());
+      this.renderPauseOverlay(true);
+    });
+    mount.querySelector('#p-touch')?.addEventListener('click', () => {
+      const order: ('auto' | 'on' | 'off')[] = ['auto', 'on', 'off'];
+      const next = order[(order.indexOf(s.touchControls) + 1) % order.length];
+      this.engine.updateSettings({ touchControls: next });
+      this.renderHudShell(this.engine.getPhase());
+      this.renderPauseOverlay(true);
+    });
     mount.querySelector('#p-sound')?.addEventListener('click', () => {
       this.engine.updateSettings({ soundEnabled: !s.soundEnabled });
       this.renderPauseOverlay(true);

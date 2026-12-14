@@ -632,6 +632,16 @@ body,
   border: 1px solid rgba(239, 68, 68, 0.5);
 }
 
+.tower-sep {
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.65rem;
+  line-height: 1;
+  padding: 2px 0;
+  letter-spacing: 0.2em;
+  background: rgba(255, 255, 255, 0.03);
+}
+
 /* --- Mobile Touch Controls --- */
 .touch-controls {
   position: absolute;
@@ -642,27 +652,27 @@ body,
 
 .touch-left-pad {
   position: absolute;
-  left: max(14px, env(safe-area-inset-left));
-  bottom: max(18px, env(safe-area-inset-bottom));
+  left: max(12px, env(safe-area-inset-left));
+  bottom: max(16px, env(safe-area-inset-bottom));
   display: flex;
-  gap: 12px;
+  gap: 10px;
   pointer-events: auto;
 }
 
 .touch-right-pad {
   position: absolute;
-  right: max(14px, env(safe-area-inset-right));
-  bottom: max(18px, env(safe-area-inset-bottom));
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 10px;
+  gap: 8px;
   pointer-events: auto;
 }
 
 .touch-pedals {
   display: flex;
-  gap: 12px;
+  gap: 10px;
 }
 
 .touch-boosts {
@@ -671,49 +681,69 @@ body,
 }
 
 .touch-btn {
-  width: 72px;
-  height: 72px;
-  border-radius: 16px;
-  border: 2px solid rgba(255, 255, 255, 0.26);
-  background: rgba(9, 13, 22, 0.58);
+  width: 74px;
+  height: 74px;
+  border-radius: 18px;
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  background: rgba(9, 13, 22, 0.56);
+  backdrop-filter: blur(6px);
   color: #fff;
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 1.15rem;
+  font-size: 1.35rem;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   touch-action: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  transition: transform 0.06s ease, background 0.08s ease, box-shadow 0.08s ease;
 }
 
 .touch-btn.pedal {
-  width: 70px;
-  height: 92px;
-  font-size: 0.82rem;
+  width: 68px;
+  height: 94px;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
 }
 
 .touch-btn.gas {
-  border-color: rgba(34, 197, 94, 0.6);
-  background: rgba(22, 163, 74, 0.34);
+  border-color: rgba(34, 197, 94, 0.65);
+  background: linear-gradient(180deg, rgba(22, 163, 74, 0.28), rgba(22, 163, 74, 0.48));
 }
 
 .touch-btn.brake {
-  border-color: rgba(239, 68, 68, 0.65);
-  background: rgba(220, 38, 38, 0.34);
+  border-color: rgba(239, 68, 68, 0.7);
+  background: linear-gradient(180deg, rgba(220, 38, 38, 0.28), rgba(220, 38, 38, 0.48));
 }
 
 .touch-btn.boost {
-  width: 66px;
-  height: 40px;
-  border-radius: 10px;
+  width: 68px;
+  height: 42px;
+  border-radius: 12px;
   font-size: 0.72rem;
-  border-color: rgba(6, 182, 212, 0.65);
-  background: rgba(6, 182, 212, 0.25);
+  letter-spacing: 0.06em;
+  border-color: rgba(6, 182, 212, 0.55);
+  background: rgba(6, 182, 212, 0.2);
+}
+
+.touch-btn.boost.ready {
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.38);
+  color: #dcfce7;
+  box-shadow: 0 0 16px rgba(34, 197, 94, 0.55);
+}
+
+.touch-btn.boost.active-glow {
+  border-color: #22d3ee;
+  background: rgba(6, 182, 212, 0.45);
+  box-shadow: 0 0 18px rgba(34, 211, 238, 0.65);
 }
 
 .touch-btn.pressed {
-  transform: scale(0.94);
-  background: rgba(255, 255, 255, 0.28);
+  transform: scale(0.93);
+  background: rgba(255, 255, 255, 0.3);
+  box-shadow: 0 0 18px rgba(255, 255, 255, 0.35);
 }
 
 /* --- Modal (Pause & Results) --- */
@@ -777,36 +807,270 @@ body,
   font-weight: 700;
 }
 
-/* --- Responsive Adjustments for Mobile --- */
+/* --- Phone Portrait Layout (Bottom-Sheet Menu + Non-Overlapping HUD) --- */
 @media (max-width: 820px) {
+  .menu-screen {
+    padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+      max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    background: linear-gradient(180deg, rgba(7, 10, 18, 0.65) 0%, rgba(7, 10, 18, 0.08) 24%, rgba(7, 10, 18, 0.9) 42%, rgba(7, 10, 18, 0.97) 100%);
+    overflow: hidden;
+  }
+
+  .menu-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .brand-title {
+    font-size: 1.65rem;
+  }
+
+  .brand-sub {
+    font-size: 0.66rem;
+    letter-spacing: 0.1em;
+  }
+
+  .menu-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+
+  .tab-btn {
+    padding: 9px 6px;
+    font-size: 0.74rem;
+    text-align: center;
+    white-space: nowrap;
+  }
+
   .menu-body {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    margin: 0;
+    flex: 1;
+    min-height: 0;
+    padding-top: 22vh;
   }
+
   .menu-panel {
-    max-height: none;
+    width: 100%;
+    max-height: 100%;
+    padding: 13px;
+    border-radius: 16px;
+    -webkit-overflow-scrolling: touch;
   }
+
+  .chip-btn {
+    min-height: 42px;
+    padding: 8px 9px;
+    font-size: 0.78rem;
+  }
+
+  .menu-footer {
+    margin-top: 10px;
+    width: 100%;
+  }
+
+  .menu-footer > div:last-child {
+    width: 100%;
+  }
+
+  .primary-cta {
+    width: 100%;
+    padding: 13px 16px;
+    font-size: 0.98rem;
+  }
+
+  .controls-hint {
+    display: none;
+  }
+
+  /* Compact Phone In-Race HUD (2-row top layout prevents timing-tower clipping on 390px screens) */
+  .hud-layer {
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+
+  .hud-top {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    grid-template-rows: auto auto;
+    gap: 6px;
+    align-items: start;
+  }
+
+  .hud-center-top {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    flex-direction: row;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
   .timing-tower {
-    width: 138px;
+    grid-column: 1;
+    grid-row: 2;
+    width: 132px;
     font-size: 0.64rem;
   }
+
+  .tower-header {
+    font-size: 0.64rem;
+    padding: 3px 6px;
+  }
+
+  .tower-row {
+    grid-template-columns: 16px 3px 32px 1fr 14px;
+    gap: 3px;
+    padding: 2.5px 5px;
+  }
+
+  .tire-dot {
+    width: 13px;
+    height: 13px;
+    font-size: 0.56rem;
+  }
+
+  .hud-right-top {
+    grid-column: 3;
+    grid-row: 2;
+    gap: 6px;
+  }
+
+  .race-pill-bar {
+    gap: 10px;
+    padding: 5px 10px;
+    border-radius: 9px;
+    width: 100%;
+    justify-content: space-around;
+  }
+
+  .stat-k {
+    font-size: 0.54rem;
+  }
+
+  .stat-v {
+    font-size: 0.8rem;
+  }
+
+  .stat-block.hide-phone {
+    display: none;
+  }
+
+  .hud-mini-btn {
+    padding: 7px 9px;
+    font-size: 0.72rem;
+    min-width: 36px;
+  }
+
   .minimap-box {
-    width: 84px;
-    height: 84px;
+    width: 74px;
+    height: 74px;
   }
+
+  .start-bulb {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* Float Telemetry cleanly above AERO/ERS + pedal thumb pads on portrait phones */
+  .hud-bottom {
+    margin-bottom: 160px;
+  }
+
   .telemetry-cluster {
-    min-width: 220px;
-    padding: 7px 10px;
-    margin-bottom: 2px;
+    min-width: 210px;
+    max-width: 92vw;
+    padding: 7px 11px;
+    border-radius: 12px;
   }
+
   .speed-readout {
     font-size: 1.45rem;
   }
+
   .gear-badge {
     width: 34px;
     height: 34px;
     font-size: 1.2rem;
   }
-  .controls-hint {
-    display: none;
+
+  .bar-row {
+    font-size: 0.6rem;
+  }
+
+  .touch-btn {
+    width: 68px;
+    height: 68px;
+    border-radius: 16px;
+  }
+
+  .touch-btn.pedal {
+    width: 64px;
+    height: 86px;
+  }
+
+  .touch-btn.boost {
+    width: 64px;
+    height: 38px;
   }
 }
+
+/* --- Phone Landscape Layout (Side-by-Side HUD with Centered Telemetry) --- */
+@media (max-height: 520px) and (orientation: landscape) {
+  .menu-screen {
+    background: linear-gradient(95deg, rgba(7, 10, 18, 0.94) 0%, rgba(7, 10, 18, 0.72) 52%, rgba(7, 10, 18, 0.15) 100%);
+  }
+
+  .menu-header {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .menu-tabs {
+    width: auto;
+    display: flex;
+  }
+
+  .menu-body {
+    display: grid;
+    grid-template-columns: minmax(280px, 54%) 1fr;
+    padding-top: 0;
+    margin: 6px 0;
+  }
+
+  .menu-panel {
+    max-height: calc(100vh - 125px);
+  }
+
+  .primary-cta {
+    width: auto;
+    padding: 10px 22px;
+  }
+
+  /* In landscape, telemetry fits neatly between left/right thumb controls at bottom */
+  .hud-bottom {
+    margin-bottom: 2px;
+  }
+
+  .telemetry-cluster {
+    min-width: 225px;
+    max-width: calc(100vw - 320px);
+    padding: 6px 10px;
+  }
+
+  .touch-btn {
+    width: 62px;
+    height: 62px;
+  }
+
+  .touch-btn.pedal {
+    width: 60px;
+    height: 76px;
+  }
+}
+
