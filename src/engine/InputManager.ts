@@ -3,6 +3,7 @@ import { CarInput } from '../types';
 export interface TouchInputState {
   left: boolean;
   right: boolean;
+  steerAnalog: number | null; // optional proportional slide-steer (-1..1)
   throttle: boolean;
   brake: boolean;
   ers: boolean;
@@ -14,6 +15,7 @@ export class InputManager {
   public readonly touch: TouchInputState = {
     left: false,
     right: false,
+    steerAnalog: null,
     throttle: false,
     brake: false,
     ers: false,
@@ -63,6 +65,7 @@ export class InputManager {
     this.keys.clear();
     this.touch.left = false;
     this.touch.right = false;
+    this.touch.steerAnalog = null;
     this.touch.throttle = false;
     this.touch.brake = false;
     this.touch.ers = false;
@@ -70,15 +73,23 @@ export class InputManager {
   };
 
   public getInput(dt: number): CarInput {
-    const left = this.keys.has('KeyA') || this.keys.has('ArrowLeft') || this.touch.left;
-    const right = this.keys.has('KeyD') || this.keys.has('ArrowRight') || this.touch.right;
+    const keyLeft = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
+    const keyRight = this.keys.has('KeyD') || this.keys.has('ArrowRight');
     const throttle = this.keys.has('KeyW') || this.keys.has('ArrowUp') || this.touch.throttle ? 1 : 0;
     const brake = this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.touch.brake ? 1 : 0;
     const ers = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.keys.has('Space') || this.touch.ers;
     const aeroBoost = this.keys.has('KeyE') || this.keys.has('KeyF') || this.touch.aero;
 
-    const rawSteer = (right ? 1 : 0) - (left ? 1 : 0);
-    const rate = rawSteer === 0 ? 11 : 7.5;
+    let rawSteer = (keyRight ? 1 : 0) - (keyLeft ? 1 : 0);
+    if (rawSteer === 0) {
+      if (this.touch.steerAnalog !== null) {
+        rawSteer = this.touch.steerAnalog;
+      } else {
+        rawSteer = (this.touch.right ? 1 : 0) - (this.touch.left ? 1 : 0);
+      }
+    }
+
+    const rate = rawSteer === 0 ? 12 : 9.5;
     this.steerSmoothed += (rawSteer - this.steerSmoothed) * Math.min(1, dt * rate);
     if (Math.abs(this.steerSmoothed) < 0.01 && rawSteer === 0) this.steerSmoothed = 0;
 

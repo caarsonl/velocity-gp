@@ -482,13 +482,18 @@ export class UIManager {
           )
           .join('')}
       </div>
-      <div class="setting-row" style="margin-top:6px;">
-        <span>On-Screen Touch Controls</span>
-        <button class="chip-btn center" id="btn-touch-mode" style="width:92px; padding:5px;">
-          ${s.touchControls.toUpperCase()}
-        </button>
+      <div class="section-label">On-Screen Touch Controls (Phone &amp; iPad)</div>
+      <div class="chip-grid-4" style="grid-template-columns: repeat(3, 1fr);">
+        ${(['auto', 'on', 'off'] as ('auto' | 'on' | 'off')[])
+          .map(
+            (m) => `
+          <button class="chip-btn center ${s.touchControls === m ? 'active' : ''}" data-touch-mode="${m}">
+            ${m.toUpperCase()}
+          </button>`
+          )
+          .join('')}
       </div>
-      <div class="setting-row">
+      <div class="setting-row" style="margin-top:6px;">
         <span>Engine &amp; Race Audio</span>
         <button class="chip-btn center ${s.soundEnabled ? 'active' : ''}" id="btn-sound" style="width:92px; padding:5px;">
           ${s.soundEnabled ? 'ON' : 'MUTED'}
@@ -561,12 +566,14 @@ export class UIManager {
         this.renderMenu();
       })
     );
-    el.querySelector('#btn-touch-mode')?.addEventListener('click', () => {
-      const order: ('auto' | 'on' | 'off')[] = ['auto', 'on', 'off'];
-      const next = order[(order.indexOf(s.touchControls) + 1) % order.length];
-      this.engine.updateSettings({ touchControls: next });
-      this.renderMenu();
-    });
+    el.querySelectorAll<HTMLButtonElement>('[data-touch-mode]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.engine.updateSettings({
+          touchControls: b.dataset.touchMode as 'auto' | 'on' | 'off',
+        });
+        this.renderMenu();
+      })
+    );
     el.querySelector('#btn-sound')?.addEventListener('click', () => {
       this.engine.updateSettings({ soundEnabled: !s.soundEnabled });
       this.renderMenu();
@@ -582,7 +589,7 @@ export class UIManager {
     const ledsHtml = Array.from({ length: 15 }, () => `<div class="rpm-led"></div>`).join('');
 
     this.root.innerHTML = `
-      <div class="hud-layer">
+      <div class="hud-layer ${showTouch ? 'touch-active' : ''}">
         <div class="hud-top">
           <div class="timing-tower" ${phase === 'time_trial' ? 'style="display:none;"' : ''}>
             <div class="tower-header">
@@ -684,7 +691,7 @@ export class UIManager {
         showTouch
           ? `
         <div class="touch-controls">
-          <div class="touch-left-pad">
+          <div class="touch-left-pad" id="t-steer-pad">
             <button class="touch-btn" id="t-left">&larr;</button>
             <button class="touch-btn" id="t-right">&rarr;</button>
           </div>
@@ -763,10 +770,9 @@ export class UIManager {
       if (this.hudRefs.pitDrawer) this.hudRefs.pitDrawer.style.display = 'none';
     });
 
-    // Bind multi-touch buttons
+    // Bind ergonomic multi-touch controls (slide-to-steer pad + individual pedals/boosts)
     if (showTouch) {
-      this.bindTouchButton('#t-left', 'left');
-      this.bindTouchButton('#t-right', 'right');
+      this.bindSlideSteerPad();
       this.bindTouchButton('#t-gas', 'throttle');
       this.bindTouchButton('#t-brake', 'brake');
       this.bindTouchButton('#t-ers', 'ers');
@@ -774,7 +780,59 @@ export class UIManager {
     }
   }
 
-  private bindTouchButton(selector: string, field: keyof typeof this.engine.input.touch): void {
+  private bindSlideSteerPad(): void {
+    const pad = this.root.querySelector<HTMLElement>('#t-steer-pad');
+    const leftBtn = this.root.querySelector<HTMLElement>('#t-left');
+    const rightBtn = this.root.querySelector<HTMLElement>('#t-right');
+    if (!pad || !leftBtn || !rightBtn) return;
+
+    let activePointerId: number | null = null;
+
+    const updateFromClientX = (clientX: number) => {
+      const rect = pad.getBoundingClientRect();
+      // Map left edge -> -1, center -> 0, right edge -> +1 with crisp response on button taps
+      const norm = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      const clamped = Math.max(-1, Math.min(1, norm * 1.45));
+      const val = Math.abs(clamped) < 0.12 ? 0 : clamped;
+      this.engine.input.touch.steerAnalog = val;
+      this.engine.input.touch.left = val < -0.12;
+      this.engine.input.touch.right = val > 0.12;
+      leftBtn.classList.toggle('pressed', val < -0.12);
+      rightBtn.classList.toggle('pressed', val > 0.12);
+    };
+
+    const release = () => {
+      activePointerId = null;
+      this.engine.input.touch.steerAnalog = null;
+      this.engine.input.touch.left = false;
+      this.engine.input.touch.right = false;
+      leftBtn.classList.remove('pressed');
+      rightBtn.classList.remove('pressed');
+    };
+
+    pad.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      activePointerId = e.pointerId;
+      pad.setPointerCapture(e.pointerId);
+      updateFromClientX(e.clientX);
+    });
+    pad.addEventListener('pointermove', (e) => {
+      if (activePointerId !== e.pointerId) return;
+      e.preventDefault();
+      updateFromClientX(e.clientX);
+    });
+    pad.addEventListener('pointerup', (e) => {
+      if (activePointerId !== e.pointerId) return;
+      e.preventDefault();
+      release();
+    });
+    pad.addEventListener('pointercancel', release);
+  }
+
+  private bindTouchButton(
+    selector: string,
+    field: 'throttle' | 'brake' | 'ers' | 'aero'
+  ): void {
     const el = this.root.querySelector<HTMLElement>(selector);
     if (!el) return;
 
@@ -845,19 +903,19 @@ export class UIManager {
       }
     }
 
-    // Timing Tower (compact 4-row rival view on phones, top 7 + rivals on desktop, with ··· gap separator)
+    // Timing Tower (compact 4-row on phones, 5-row on iPads, 7-row on desktops, with ··· gap separator)
     if (r.towerBody && snap.phase === 'race') {
       const leaderProg = snap.standings[0]?.totalProgress ?? 0;
-      const isCompactPhone = window.innerWidth <= 820;
-      const topCount = isCompactPhone ? 1 : 7;
+      const isPhone = window.innerWidth <= 640 || window.innerHeight <= 500;
+      const isTablet = !isPhone && window.innerWidth <= 1120;
+      const topCount = isPhone ? 1 : isTablet ? 4 : 7;
       const indicesToShow = new Set<number>();
       for (let i = 0; i < Math.min(topCount, snap.standings.length); i++) indicesToShow.add(i);
       if (pIdx >= topCount) {
         if (pIdx > topCount) indicesToShow.add(pIdx - 1);
         indicesToShow.add(pIdx);
         if (pIdx + 1 < snap.standings.length) indicesToShow.add(pIdx + 1);
-      } else if (isCompactPhone) {
-        // Player is leading on phone — show P1..P4
+      } else if (isPhone) {
         for (let i = 0; i < Math.min(4, snap.standings.length); i++) indicesToShow.add(i);
       }
 

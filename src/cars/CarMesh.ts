@@ -92,6 +92,7 @@ export class CarMesh {
   private readonly frontWingLeftEnd: THREE.Mesh;
   private readonly frontWingRightEnd: THREE.Mesh;
   private readonly steeringWheel: THREE.Group;
+  private readonly driverHeadGroup: THREE.Group;
   private readonly rainLightMat: THREE.MeshStandardMaterial;
   private readonly exhaustMat: THREE.MeshStandardMaterial;
   private currentCompound: TireCompound;
@@ -242,14 +243,16 @@ export class CarMesh {
     haloPillar.rotation.x = -0.35;
     this.bodyGroup.add(haloPillar);
 
-    // Driver helmet + metallic visor
+    // Driver helmet + metallic visor (hidden in player Cockpit POV to avoid camera clipping)
+    this.driverHeadGroup = new THREE.Group();
     const helmet = new THREE.Mesh(sharedGeos.helmet, helmetMat);
     helmet.position.set(0, 0.69, 0.04);
-    this.bodyGroup.add(helmet);
+    this.driverHeadGroup.add(helmet);
 
     const visor = new THREE.Mesh(sharedGeos.visor, visorMat);
     visor.position.set(0, 0.7, 0.18);
-    this.bodyGroup.add(visor);
+    this.driverHeadGroup.add(visor);
+    this.bodyGroup.add(this.driverHeadGroup);
 
     // Multi-element Front Wing
     const fwMain = new THREE.Mesh(sharedGeos.frontWingMain, secondaryMat);
@@ -404,5 +407,9 @@ export class CarMesh {
     } else {
       this.rainLightMat.emissiveIntensity = 0.25;
     }
+  }
+
+  public setCockpitMode(active: boolean): void {
+    this.driverHeadGroup.visible = !active;
   }
 }

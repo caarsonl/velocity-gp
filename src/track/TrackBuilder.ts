@@ -223,29 +223,39 @@ export class BuiltTrack {
       samples[i].inPitZone = isInZone(samples[i].norm, def.pitLaneZone);
     }
 
-    // 2. Smooth curvature & compute physics-based recommended cornering speeds (backward & forward braking pass)
-    const smoothedCurv = new Float32Array(N);
+    // 2. Peak-preserving curvature & physics-matched recommended cornering speeds
+    const peakCurv = new Float32Array(N);
     for (let i = 0; i < N; i++) {
-      let sum = 0;
-      for (let k = -4; k <= 4; k++) {
-        sum += Math.abs(samples[(i + k + N) % N].curvature);
+      let maxK = 0;
+      let avgK = 0;
+      for (let k = -2; k <= 2; k++) {
+        const ak = Math.abs(samples[(i + k + N) % N].curvature);
+        avgK += ak;
+        if (ak > maxK) maxK = ak;
       }
-      smoothedCurv[i] = sum / 9;
+      // Blend peak + local mean so tight hairpins are never underestimated
+      peakCurv[i] = maxK * 0.65 + (avgK / 5) * 0.35;
     }
 
-    const maxSpeed = 94; // ~338 km/h
-    const maxLatAccel = 36; // ~3.6G open-wheel aero cornering
+    const maxSpeed = 93; // ~335 km/h
     for (let i = 0; i < N; i++) {
-      const k = smoothedCurv[i];
+      const k = peakCurv[i];
       if (k > 0.0012) {
-        samples[i].recommendedSpeed = Math.min(maxSpeed, Math.max(22, Math.sqrt(maxLatAccel / k)));
+        // Solve v^2 * k = latGrip(v) iteratively with realistic open-wheel downforce & margin
+        let v = Math.sqrt(26 / k);
+        for (let iter = 0; iter < 3; iter++) {
+          const df = 1.0 + 0.00028 * v * v;
+          const safeLatAccel = 26.5 * df;
+          v = Math.sqrt(safeLatAccel / k);
+        }
+        samples[i].recommendedSpeed = Math.min(maxSpeed, Math.max(18, v));
       } else {
         samples[i].recommendedSpeed = maxSpeed;
       }
     }
 
-    // Backward braking propagation (2 passes around closed loop)
-    const maxBrakeDecel = 34; // m/s^2
+    // Backward braking propagation (2 passes around closed loop with realistic 25 m/s^2 braking margin)
+    const maxBrakeDecel = 25; // m/s^2
     for (let pass = 0; pass < 2; pass++) {
       for (let i = N - 1; i >= 0; i--) {
         const nextIdx = (i + 1) % N;
@@ -769,7 +779,7 @@ export class BuiltTrack {
       const currSpeed = samples[i].recommendedSpeed;
       if (prevSpeed - currSpeed > 22) {
         lastPlaced = i;
-        const side = samples[(i + 6) % N].curvature > 0 ? -1 : 1;
+        const side = samples[(i + 6) % N].curvature > 0 ? 1 : -1;
         const offsets = [24, 16, 8]; // approx 150m, 100m, 50m before apex
         offsets.forEach((backSteps, idx) => {
           const s = samples[(i - backSteps + N) % N];
@@ -796,7 +806,7 @@ export class BuiltTrack {
     for (let i = 0; i <= N; i++) {
       const s = samples[i % N];
       // Slight apex bias toward inside of corners
-      const apexShift = THREE.MathUtils.clamp(-s.curvature * 140, -this.def.trackWidth * 0.25, this.def.trackWidth * 0.25);
+      const apexShift = THREE.MathUtils.clamp(-s.curvature * 115, -this.def.trackWidth * 0.28, this.def.trackWidth * 0.28);
 
       const lx = s.pos.x + s.right.x * (apexShift - halfLineW);
       const lz = s.pos.z + s.right.z * (apexShift - halfLineW);
@@ -872,9 +882,10 @@ export class BuiltTrack {
     garage.rotation.y = Math.atan2(s0.tangent.x, s0.tangent.z);
     this.group.add(garage);
 
-    // Pit entry sign stripe
-    const entry = pitSamples[0];
-    const line = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.09, 1.5), pitMarkerMat);
+    // Pit entry sign stripe at actual pit entry norm (not samples[0])
+    const entryIdx = Math.floor(this.def.pitLaneZone.startNorm * samples.length) % samples.length;
+    const entry = samples[entryIdx];
+    const line = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.09, 1.5), pitMarkerMat);
     line.position.set(
       entry.pos.x + entry.right.x * (halfW + 4.2),
       0.04,
@@ -887,7 +898,12 @@ export class BuiltTrack {
   private buildStartFinishGantry(s0: TrackSample, halfW: number, isNight: boolean): void {
     const yaw = Math.atan2(s0.tangent.x, s0.tangent.z);
 
-    // Checkered start/finish line strip
+    // Overhead Gantry & Checkered Start/Finish group (aligned cleanly via rotation.y = yaw)
+    const gantry = new THREE.Group();
+    gantry.position.set(s0.pos.x, 0, s0.pos.z);
+    gantry.rotation.y = yaw;
+
+    // Checkered start/finish strip flush with asphalt
     const checkGeo = new THREE.PlaneGeometry(this.def.trackWidth, 3.2);
     const checkMat = new THREE.MeshStandardMaterial({
       map: createCheckeredTexture(),
@@ -895,36 +911,33 @@ export class BuiltTrack {
     });
     const checkLine = new THREE.Mesh(checkGeo, checkMat);
     checkLine.rotation.x = -Math.PI / 2;
-    checkLine.rotation.z = -yaw;
-    checkLine.position.set(s0.pos.x, 0.05, s0.pos.z);
-    this.group.add(checkLine);
+    checkLine.position.set(0, 0.05, 0);
+    gantry.add(checkLine);
 
-    // Overhead Gantry group
-    const gantry = new THREE.Group();
-    gantry.position.set(s0.pos.x, 0, s0.pos.z);
-    gantry.rotation.y = yaw;
-
+    // Note: in gantry local coords (+Z forward), local -X is track RIGHT (+right, pit lane side), +X is track LEFT
     const pillarMat = new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.6, roughness: 0.35 });
-    const leftPillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 9, 1.1), pillarMat);
-    leftPillar.position.set(-halfW - 2.2, 4.5, 0);
-    gantry.add(leftPillar);
+    const pitSidePillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 9, 1.1), pillarMat);
+    // Clear the entire right-side pit lane (pit lane extends to halfW + 7.5)
+    pitSidePillar.position.set(-halfW - 8.6, 4.5, 0);
+    gantry.add(pitSidePillar);
 
-    const rightPillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 9, 1.1), pillarMat);
-    rightPillar.position.set(halfW + 2.2, 4.5, 0);
-    gantry.add(rightPillar);
+    const outerLeftPillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 9, 1.1), pillarMat);
+    outerLeftPillar.position.set(halfW + 2.6, 4.5, 0);
+    gantry.add(outerLeftPillar);
 
+    const bridgeSpan = this.def.trackWidth + 12.2;
     const bridge = new THREE.Mesh(
-      new THREE.BoxGeometry(this.def.trackWidth + 5.6, 1.8, 1.6),
+      new THREE.BoxGeometry(bridgeSpan, 1.8, 1.6),
       new THREE.MeshStandardMaterial({
         color: isNight ? '#0f172a' : '#dc2626',
         metalness: 0.4,
         roughness: 0.4,
       })
     );
-    bridge.position.set(0, 8.4, 0);
+    bridge.position.set(-3.0, 8.4, 0);
     gantry.add(bridge);
 
-    // 5 Start Lights suspended under the gantry
+    // 5 Start Lights suspended centered directly above main track
     const lightHousing = new THREE.Mesh(
       new THREE.BoxGeometry(8.2, 1.1, 0.9),
       new THREE.MeshStandardMaterial({ color: '#090d16', roughness: 0.5 })

@@ -94,8 +94,8 @@ export class GameEngine {
   private qualifyingTimer = 0;
 
   private cameraShake = 0;
-  private camPosSmooth = new THREE.Vector3(0, 6, -12);
-  private camLookSmooth = new THREE.Vector3(0, 1, 0);
+  private camYawSmooth = 0;
+  private camSteerLook = 0;
   private notificationText: string | null = null;
   private notificationTimer = 0;
 
@@ -338,18 +338,23 @@ export class GameEngine {
   }
 
   private positionShowcaseCamera(): void {
-    const isPortraitPhone = window.innerWidth < 820 && window.innerHeight > window.innerWidth;
-    if (isPortraitPhone) {
-      // Frame car cleanly in the upper hero area above the mobile bottom sheet
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const aspect = w / Math.max(1, h);
+    const isPortrait = aspect < 0.95;
+    if (isPortrait) {
+      // Wide vertical FOV on tall screens so car sits crisply in the top hero window above the bottom sheet
+      const isTablet = w >= 640;
+      this.camera.fov = isTablet ? 48 : 54;
+      this.camera.updateProjectionMatrix();
+      const dist = isTablet ? 6.0 : 6.6;
+      this.camera.position.set(dist * 0.84, 2.35, dist * 0.88);
+      this.camera.lookAt(0, isTablet ? -0.9 : -1.2, 0);
+    } else {
       this.camera.fov = 52;
       this.camera.updateProjectionMatrix();
-      this.camera.position.set(5.4, 2.4, 5.8);
-      this.camera.lookAt(0, -1.15, 0);
-    } else {
-      this.camera.fov = 56;
-      this.camera.updateProjectionMatrix();
-      this.camera.position.set(4.6, 2.0, 5.0);
-      this.camera.lookAt(-1.1, 0.5, 0);
+      this.camera.position.set(4.8, 2.05, 5.2);
+      this.camera.lookAt(-1.25, 0.5, 0);
     }
   }
 
@@ -528,8 +533,8 @@ export class GameEngine {
     this.raceTime = 0;
     this.ai.reset();
 
-    // 5-red-lights race start countdown
-    this.countdownTimer = 5.6;
+    // Snappy 5-red-lights race start countdown (3.8s total)
+    this.countdownTimer = 3.8;
     this.startLightCount = 0;
     this.startLightsGo = false;
     this.startLightsVisible = true;
@@ -775,8 +780,8 @@ export class GameEngine {
       // Race Start Lights sequence
       if (this.phase === 'race' && !this.startLightsGo) {
         this.countdownTimer -= dt;
-        const elapsed = 5.6 - this.countdownTimer;
-        const newRedCount = Math.min(5, Math.floor(elapsed / 0.85));
+        const elapsed = 3.8 - this.countdownTimer;
+        const newRedCount = Math.min(5, Math.floor(elapsed / 0.62));
         if (newRedCount > this.startLightCount && newRedCount <= 5) {
           this.startLightCount = newRedCount;
           this.track.setStartLights(this.startLightCount, false);
@@ -954,9 +959,9 @@ export class GameEngine {
       car.currentLapTime += dt;
     }
 
-    // Sector splits
+    // Sector splits (strict sequential validation prevents fake laps & reverse-over-line exploits!)
     if (car.lap >= 1 && !car.finished) {
-      if (car.currentSector === 0 && car.trackNorm >= s1 && prevNorm < s1) {
+      if (car.currentSector === 0 && car.trackNorm >= s1 && prevNorm < s1 && prevNorm > 0.05) {
         car.sectorTimes[0] = car.currentLapTime - car.sectorStartTime;
         car.sectorStartTime = car.currentLapTime;
         car.currentSector = 1;
@@ -976,8 +981,8 @@ export class GameEngine {
         car.sectorStartTime = 0;
         car.currentSector = 0;
         car.sectorTimes = [null, null, null];
-      } else if (car.currentLapTime > 12) {
-        // Completed a valid lap
+      } else if (car.currentSector === 2 && car.currentLapTime > 15) {
+        // Completed a genuine full lap (passed S1 and S2!)
         car.sectorTimes[2] = car.currentLapTime - car.sectorStartTime;
         car.lastLapTime = car.currentLapTime;
 
@@ -999,7 +1004,6 @@ export class GameEngine {
         } else if (this.phase === 'qualifying') {
           car.lap += 1;
           if (car.driver.isPlayer && car.lap > 2) {
-            // Completed flying lap in qualifying — finish immediately if player wants or after 2 laps
             this.finishQualifying();
             return;
           }
@@ -1013,14 +1017,15 @@ export class GameEngine {
       }
     }
 
-    // Total monotonic race distance for standings
-    if (car.totalProgress < 0 && car.trackNorm < 0.2) {
-      car.totalProgress = car.trackS;
-    } else if (car.totalProgress >= 0) {
-      car.totalProgress = (car.lap - 1) * len + car.trackS;
-    } else {
-      // Still approaching start line from starting grid
+    // Continuous monotonic race progress (safe even if a car reverses slightly behind the start line!)
+    if (car.lap === 1 && car.currentSector === 0 && car.trackNorm > 0.75) {
+      // Behind start line on opening launch
       car.totalProgress = -(len - car.trackS);
+    } else if (car.currentSector === 0 && car.trackNorm > 0.75) {
+      // Slightly reversed behind line on lap N -> clamp to previous lap's end
+      car.totalProgress = (car.lap - 1) * len - (len - car.trackS);
+    } else {
+      car.totalProgress = Math.max(0, car.lap - 1) * len + car.trackS;
     }
   }
 
@@ -1132,71 +1137,128 @@ export class GameEngine {
   // --- Camera System (4 Views: T-Cam, Cockpit, Chase, Nose) ---
   private snapCameraToPlayer(): void {
     if (!this.playerCar) return;
-    const c = this.playerCar;
-    const sinH = Math.sin(c.heading);
-    const cosH = Math.cos(c.heading);
-    this.camPosSmooth.set(c.x - sinH * 6, 3, c.z - cosH * 6);
-    this.camLookSmooth.set(c.x + sinH * 14, 1, c.z + cosH * 14);
+    this.camYawSmooth = this.playerCar.heading;
+    this.camSteerLook = 0;
+    this.updateCamera(1);
   }
 
   private updateCamera(dt: number): void {
     if (!this.playerCar) return;
     const c = this.playerCar;
-    const sinH = Math.sin(c.heading);
-    const cosH = Math.cos(c.heading);
     const mode = this.settings.camera;
 
-    // Speed-proportional dynamic FOV kick
-    const baseFov = mode === 'cockpit' ? 70 : mode === 'nose' ? 68 : 62;
-    const speedFov = (c.speed / 95) * 14 + (c.ersActive ? 4 : 0) + (c.aeroOpen ? 3 : 0);
-    this.camera.fov += (baseFov + speedFov - this.camera.fov) * Math.min(1, dt * 7);
+    // Hide player helmet & visor in Cockpit POV so camera never clips inside the driver's head!
+    const playerMesh = this.carMeshes.get(c.driver.id);
+    if (playerMesh) {
+      playerMesh.setCockpitMode(mode === 'cockpit');
+    }
+
+    // Aspect-ratio adaptive Vertical FOV!
+    // Prevents telephoto tunnel vision on Portrait Phones (aspect ~0.46) & Portrait iPads (aspect ~0.75)
+    const aspect = Math.max(0.42, this.camera.aspect);
+    const targetHFovDeg =
+      aspect < 0.72
+        ? mode === 'chase'
+          ? 70
+          : 74
+        : aspect < 1.1
+          ? 80
+          : mode === 'cockpit'
+            ? 92
+            : 88;
+    const halfHFovRad = THREE.MathUtils.degToRad(targetHFovDeg * 0.5);
+    const computedBaseVFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(halfHFovRad) / aspect));
+    const baseFov = THREE.MathUtils.clamp(computedBaseVFov, 54, 94);
+
+    // Subtle speed-proportional FOV kick (keeps peripheral sense of speed without fish-eye distortion)
+    const speedFov = (c.speed / 95) * 9 + (c.ersActive ? 3 : 0) + (c.aeroOpen ? 2.5 : 0);
+    const targetFov = Math.min(104, baseFov + speedFov);
+    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 8);
     this.camera.updateProjectionMatrix();
 
     // Decay impact shake
     if (this.cameraShake > 0) {
-      this.cameraShake = Math.max(0, this.cameraShake - dt * 1.8);
+      this.cameraShake = Math.max(0, this.cameraShake - dt * 2.2);
     }
     const sx = (Math.random() - 0.5) * this.cameraShake;
     const sy = (Math.random() - 0.5) * this.cameraShake;
 
-    const targetPos = new THREE.Vector3();
-    const targetLook = new THREE.Vector3();
+    const sinH = Math.sin(c.heading);
+    const cosH = Math.cos(c.heading);
+    const rightX = -cosH;
+    const rightZ = sinH;
+
+    // Subtle apex look-into-corner offset for natural onboard immersion
+    this.camSteerLook += (c.steerAngle * 3.8 - this.camSteerLook) * Math.min(1, dt * 7);
 
     if (mode === 'tcam') {
-      // Iconic overhead T-Cam broadcast onboard perspective
-      targetPos.set(c.x - sinH * 0.75, 1.48, c.z - cosH * 0.75);
-      targetLook.set(c.x + sinH * 28, 0.85, c.z + cosH * 28);
-      this.camera.position.set(targetPos.x + sx * 0.3, targetPos.y + sy * 0.3, targetPos.z);
-      this.camera.lookAt(targetLook);
+      // Iconic broadcast T-Cam mounted cleanly above the airbox looking over Halo & front wheels
+      const backDist = aspect < 0.8 ? 1.15 : 0.65;
+      const camH = aspect < 0.8 ? 1.62 : 1.44;
+      this.camera.position.set(
+        c.x - sinH * backDist + sx * 0.25,
+        camH + sy * 0.25,
+        c.z - cosH * backDist
+      );
+      this.camera.lookAt(
+        c.x + sinH * 34 + rightX * this.camSteerLook * 0.9,
+        0.95,
+        c.z + cosH * 34 + rightZ * this.camSteerLook * 0.9
+      );
       return;
     }
 
     if (mode === 'cockpit') {
-      // Driver eye level inside cockpit behind Halo
-      targetPos.set(c.x + sinH * 0.08, 0.88, c.z + cosH * 0.08);
-      targetLook.set(c.x + sinH * 28, 0.74, c.z + cosH * 28);
-      this.camera.position.set(targetPos.x + sx * 0.25, targetPos.y + sy * 0.25, targetPos.z);
-      this.camera.lookAt(targetLook);
+      // Clean driver eye-level POV looking past Halo pillar, mirrors & rotating steering wheel (helmet hidden)
+      this.camera.position.set(
+        c.x + sinH * 0.14 + sx * 0.2,
+        0.82 + sy * 0.2,
+        c.z + cosH * 0.14
+      );
+      this.camera.lookAt(
+        c.x + sinH * 32 + rightX * this.camSteerLook * 1.15,
+        0.74,
+        c.z + cosH * 32 + rightZ * this.camSteerLook * 1.15
+      );
       return;
     }
 
     if (mode === 'nose') {
-      // Low front-wing nose camera for extreme sense of speed
-      targetPos.set(c.x + sinH * 2.1, 0.58, c.z + cosH * 2.1);
-      targetLook.set(c.x + sinH * 30, 0.45, c.z + cosH * 30);
-      this.camera.position.set(targetPos.x + sx * 0.2, targetPos.y + sy * 0.2, targetPos.z);
-      this.camera.lookAt(targetLook);
+      // Low front-wing splitter camera ahead of nose tip
+      this.camera.position.set(
+        c.x + sinH * 2.58 + sx * 0.15,
+        0.52 + sy * 0.15,
+        c.z + cosH * 2.58
+      );
+      this.camera.lookAt(
+        c.x + sinH * 34 + rightX * this.camSteerLook * 0.7,
+        0.46,
+        c.z + cosH * 34 + rightZ * this.camSteerLook * 0.7
+      );
       return;
     }
 
-    // Smooth Chase Camera
-    targetPos.set(c.x - sinH * 6.8, 2.75, c.z - cosH * 6.8);
-    targetLook.set(c.x + sinH * 12, 0.9, c.z + cosH * 12);
-    const lerpAmt = Math.min(1, dt * 11);
-    this.camPosSmooth.lerp(targetPos, lerpAmt);
-    this.camLookSmooth.lerp(targetLook, lerpAmt);
-    this.camera.position.set(this.camPosSmooth.x + sx, this.camPosSmooth.y + sy, this.camPosSmooth.z);
-    this.camera.lookAt(this.camLookSmooth);
+    // Zero-Rubber-Band Chase Camera: smoothly follows car heading angle (never lags behind at 330 km/h!)
+    let yawDiff = c.heading - this.camYawSmooth;
+    while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+    while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+    this.camYawSmooth += yawDiff * Math.min(1, dt * 8.5);
+
+    const cSin = Math.sin(this.camYawSmooth);
+    const cCos = Math.cos(this.camYawSmooth);
+    const chaseDist = aspect < 0.8 ? 8.2 : 6.6;
+    const chaseHeight = aspect < 0.8 ? 3.25 : 2.55;
+
+    this.camera.position.set(
+      c.x - cSin * chaseDist + sx * 0.6,
+      chaseHeight + sy * 0.5,
+      c.z - cCos * chaseDist
+    );
+    this.camera.lookAt(
+      c.x + sinH * 14,
+      0.85,
+      c.z + cosH * 14
+    );
   }
 
   private emitHudSnapshot(): void {
