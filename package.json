@@ -1,0 +1,20 @@
+{
+  "name": "velocity-gp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Velocity GP — 3D Open-Wheel Grand Prix Racing Game with 20 AI opponents, realistic physics, assists, pit strategy, damage, dynamic weather, and mobile touch controls.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11"
+  }
+}
